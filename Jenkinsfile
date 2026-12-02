@@ -1,7 +1,10 @@
 pipeline {
     agent any
 
-    tools { jdk 'jdk17' }          // Jenkins runs on Java 21; the app compiles with JDK 17
+    tools { 
+        jdk 'jdk17'
+        maven 'maven3'
+    }         
 
     parameters {
         choice(name: 'CLUSTER', choices: ['k3s', 'eks'], description: 'Target cluster')
