@@ -7,7 +7,7 @@ pipeline {
     }         
 
     parameters {
-        choice(name: 'CLUSTER', choices: ['k3s', 'eks'], description: 'Target cluster')
+        choice(name: 'CLUSTER', choices: ['eks', 'k3s'], description: 'Target cluster')
         string(name: 'EKS_CLUSTER', defaultValue: 'student-eks', description: 'EKS cluster name (eks only)')
         string(name: 'AWS_REGION',  defaultValue: 'us-east-1',  description: 'AWS region (eks only)')
     }
