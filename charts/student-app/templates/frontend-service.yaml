@@ -1,0 +1,22 @@
+# Internal frontend Service receives browser requests from the AWS Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: frontend
+    tier: presentation
+  annotations:
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/success-codes: "200"
+spec:
+  type: NodePort
+  selector:
+    app: frontend
+    tier: presentation
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      nodePort: 30080

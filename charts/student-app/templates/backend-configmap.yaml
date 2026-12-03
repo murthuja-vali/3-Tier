@@ -1,0 +1,8 @@
+# Non-sensitive datasource configuration for the backend.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: {{ .Release.Namespace }}
+data:
+  SPRING_DATASOURCE_URL: "jdbc:mysql://mysql-service.{{ .Release.Namespace }}.svc.cluster.local:3306/studentdb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
