@@ -2,11 +2,11 @@ resources:
   - ../..
 images:
   - name: shammu191/student-backend
-    newName: <your-dockerhub-user>/student-backend
-    newTag: "<existing-tag>"
+    newName: 20071988/student-backend
+    newTag: "17-ecf1b5f"
   - name: shammu191/student-frontend
-    newName: <your-dockerhub-user>/student-frontend
-    newTag: "<existing-tag>"
+    newName: 20071988/student-frontend
+    newTag: "15-8f532f7"
 replicas:
   - name: backend
     count: 1
