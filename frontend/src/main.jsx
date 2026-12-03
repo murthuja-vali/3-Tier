@@ -56,7 +56,7 @@ function App() {
 
   return (
     <main>
-      <header><div><p className="eyebrow">Student Registration· v1 (Helm)</p><h1>Register students</h1></div>
+      <header><div><p className="eyebrow">Student Registration· v2 (Helm)</p><h1>Register students</h1></div>
         <div className="pod">
           <span>Served by pod: <strong>{pod}</strong></span>
           <button className="secondary" type="button" onClick={load}>Refresh pod</button>
