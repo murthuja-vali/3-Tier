@@ -1,5 +1,5 @@
 resources:
-  - ../..
+  - ../../k8s
 images:
   - name: shammu191/student-backend
     newName: 20071988/student-backend
