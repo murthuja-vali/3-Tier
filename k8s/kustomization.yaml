@@ -1,0 +1,10 @@
+resources:
+  - database/persistent-volume-claim.yaml
+  - database/service.yaml
+  - database/statefulset.yaml
+  - backend/configmap.yaml
+  - backend/deployment.yaml
+  - backend/service.yaml
+  - frontend/configmap.yaml
+  - frontend/deployment.yaml
+  - frontend/service.yaml
