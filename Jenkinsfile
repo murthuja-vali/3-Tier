@@ -15,7 +15,7 @@ pipeline {
     environment {
         AWS_REGION     = 'us-east-1'
         EKS_CLUSTER    = 'student-eks'
-        NAMESPACE      = 'student-dev'
+        NAMESPACE      = 'student-demo'
         BACKEND_IMAGE  = "${env.DOCKERHUB_USER}/student-backend"
         FRONTEND_IMAGE = "${env.DOCKERHUB_USER}/student-frontend"
     }
@@ -62,23 +62,24 @@ pipeline {
             }
         }
 
-        stage('Deploy with Helm') {
+        stage('Deploy with Kustomize') {
             steps {
                 withEnv(["KUBECONFIG=${env.WORKSPACE}/.kube/config"]) {
                     sh '''
                       mkdir -p $(dirname $KUBECONFIG)
                       aws eks update-kubeconfig --name $EKS_CLUSTER --region $AWS_REGION --kubeconfig $KUBECONFIG
 
-                      helm lint charts/student-app
-                      helm upgrade --install student charts/student-app \
-                        --namespace $NAMESPACE \
-                        -f charts/student-app/values-dev.yaml \
-                        --set backend.image.repository=$BACKEND_IMAGE  --set backend.image.tag=$IMAGE_TAG \
-                        --set frontend.image.repository=$FRONTEND_IMAGE --set frontend.image.tag=$IMAGE_TAG \
-                        --wait --timeout 10m \
-                      || { echo "Deploy failed, rolling back"; helm rollback student -n $NAMESPACE --wait; exit 1; }
+                      cd kustomize/demo
+                      kustomize edit set image shammu191/student-backend=$BACKEND_IMAGE:$IMAGE_TAG
+                      kustomize edit set image shammu191/student-frontend=$FRONTEND_IMAGE:$IMAGE_TAG
+                      kubectl kustomize . | grep image:
 
-                      helm history student -n $NAMESPACE --max 5
+                      kubectl apply -k .
+                      kubectl -n $NAMESPACE rollout status statefulset/mysql --timeout=300s
+                      kubectl -n $NAMESPACE rollout status deployment/backend --timeout=300s \
+                        || { kubectl -n $NAMESPACE rollout undo deployment/backend; exit 1; }
+                      kubectl -n $NAMESPACE rollout status deployment/frontend --timeout=180s \
+                        || { kubectl -n $NAMESPACE rollout undo deployment/frontend; exit 1; }
 
                       # smoke test: frontend -> /api -> backend -> MySQL, from inside the cluster
                       kubectl -n $NAMESPACE run smoke-$BUILD_NUMBER --rm -i --restart=Never \
