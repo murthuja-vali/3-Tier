@@ -1,0 +1,22 @@
+resources:
+  - ../..
+images:
+  - name: shammu191/student-backend
+    newName: <your-dockerhub-user>/student-backend
+    newTag: "<existing-tag>"
+  - name: shammu191/student-frontend
+    newName: <your-dockerhub-user>/student-frontend
+    newTag: "<existing-tag>"
+replicas:
+  - name: backend
+    count: 1
+  - name: frontend
+    count: 1
+patches:
+  - target: { kind: Service, name: frontend-service }
+    patch: |-
+      - op: remove
+        path: /spec/ports/0/nodePort
+      - op: replace
+        path: /spec/type
+        value: LoadBalancer
