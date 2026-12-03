@@ -1,15 +1,8 @@
 pipeline {
     agent any
-
-    tools { 
-        jdk 'jdk17'
+    tools {
+        jdk   'jdk17'
         maven 'maven3'
-    }         
-
-    parameters {
-        choice(name: 'CLUSTER', choices: ['eks', 'k3s'], description: 'Target cluster')
-        string(name: 'EKS_CLUSTER', defaultValue: 'student-eks', description: 'EKS cluster name (eks only)')
-        string(name: 'AWS_REGION',  defaultValue: 'us-east-1',  description: 'AWS region (eks only)')
     }
 
     options {
@@ -20,7 +13,9 @@ pipeline {
     }
 
     environment {
-        NAMESPACE      = 'student-demo'
+        AWS_REGION     = 'us-east-1'
+        EKS_CLUSTER    = 'student-eks'
+        NAMESPACE      = 'student-dev'
         BACKEND_IMAGE  = "${env.DOCKERHUB_USER}/student-backend"
         FRONTEND_IMAGE = "${env.DOCKERHUB_USER}/student-frontend"
     }
@@ -30,20 +25,17 @@ pipeline {
             steps {
                 checkout scm
                 script {
-                    def shortSha = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
-                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${shortSha}"
-                    currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.IMAGE_TAG} → ${params.CLUSTER}"
+                    def sha = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${sha}"
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.IMAGE_TAG}"
                 }
-                echo "Image tag for this build: ${env.IMAGE_TAG}"
             }
         }
 
         stage('Maven Build & Test') {
-            steps {
-                sh 'mvn -B -f backend/pom.xml clean package'
-            }
+            steps { sh 'mvn -B -f backend/pom.xml clean package' }
             post {
-                always { junit allowEmptyResults: true, testResults: 'backend/target/surefire-reports/*.xml' }
+                always  { junit allowEmptyResults: true, testResults: 'backend/target/surefire-reports/*.xml' }
                 success { archiveArtifacts artifacts: 'backend/target/*.jar', fingerprint: true }
             }
         }
@@ -53,7 +45,6 @@ pipeline {
                 sh '''
                   docker build -f backend/Dockerfile.ci -t $BACKEND_IMAGE:$IMAGE_TAG backend/target
                   docker build -t $FRONTEND_IMAGE:$IMAGE_TAG frontend
-                  docker images | grep student-
                 '''
             }
         }
@@ -71,54 +62,28 @@ pipeline {
             }
         }
 
-        stage('Render Manifests') {
+        stage('Deploy with Helm') {
             steps {
-                script {
-                    env.SVC_TYPE = (params.CLUSTER == 'eks') ? 'LoadBalancer' : 'NodePort'
-                }
-                sh '''
-                  rm -rf rendered && mkdir rendered
-                  cp -r k8s/database k8s/backend k8s/frontend rendered/
-                  rm -f rendered/database/secret.yaml       # secret lives only in the cluster
-                  sed -i "s|shammu191/student-backend:latest|$BACKEND_IMAGE:$IMAGE_TAG|"   rendered/backend/deployment.yaml
-                  sed -i "s|shammu191/student-frontend:latest|$FRONTEND_IMAGE:$IMAGE_TAG|" rendered/frontend/deployment.yaml
-                  sed -i "s|type: NodePort|type: $SVC_TYPE|" rendered/frontend/service.yaml
-                  grep -h "image:" rendered/*/*.yaml
-                '''
-                archiveArtifacts artifacts: 'rendered/**/*.yaml'
-            }
-        }
-
-        stage('Deploy to Kubernetes') {
-            steps {
-                withKube {
+                withEnv(["KUBECONFIG=${env.WORKSPACE}/.kube/config"]) {
                     sh '''
-                      kubectl -n $NAMESPACE get secret mysql-secret > /dev/null \
-                        || { echo "mysql-secret missing: create it first (Step 4.2)"; exit 1; }
+                      mkdir -p $(dirname $KUBECONFIG)
+                      aws eks update-kubeconfig --name $EKS_CLUSTER --region $AWS_REGION --kubeconfig $KUBECONFIG
 
-                      kubectl -n $NAMESPACE apply -f rendered/database/
-                      kubectl -n $NAMESPACE rollout status statefulset/mysql --timeout=300s
+                      helm lint charts/student-app
+                      helm upgrade --install student charts/student-app \
+                        --namespace $NAMESPACE \
+                        -f charts/student-app/values-dev.yaml \
+                        --set backend.image.repository=$BACKEND_IMAGE  --set backend.image.tag=$IMAGE_TAG \
+                        --set frontend.image.repository=$FRONTEND_IMAGE --set frontend.image.tag=$IMAGE_TAG \
+                        --wait --timeout 10m \
+                      || { echo "Deploy failed, rolling back"; helm rollback student -n $NAMESPACE --wait; exit 1; }
 
-                      kubectl -n $NAMESPACE apply -f rendered/backend/
-                      kubectl -n $NAMESPACE rollout status deployment/backend --timeout=300s \
-                        || { kubectl -n $NAMESPACE rollout undo deployment/backend; exit 1; }
+                      helm history student -n $NAMESPACE --max 5
 
-                      kubectl -n $NAMESPACE apply -f rendered/frontend/
-                      kubectl -n $NAMESPACE rollout status deployment/frontend --timeout=180s \
-                        || { kubectl -n $NAMESPACE rollout undo deployment/frontend; exit 1; }
-                    '''
-                }
-            }
-        }
-
-        stage('Smoke Test') {
-            steps {
-                withKube {
-                    // Calls frontend → /api → backend → MySQL from inside the cluster
-                    sh '''
+                      # smoke test: frontend -> /api -> backend -> MySQL, from inside the cluster
                       kubectl -n $NAMESPACE run smoke-$BUILD_NUMBER --rm -i --restart=Never \
                         --image=curlimages/curl -- curl -sf --max-time 15 http://frontend-service/api/students
-                      kubectl -n $NAMESPACE get pods,svc -o wide
+                      kubectl -n $NAMESPACE get svc frontend-service
                     '''
                 }
             }
@@ -126,28 +91,12 @@ pipeline {
     }
 
     post {
-        success { echo "Deployed ${env.IMAGE_TAG} to ${params.CLUSTER}" }
-        failure { echo "FAILED: ${env.BUILD_URL}console" }
         always {
             sh '''
               docker logout || true
               docker rmi $BACKEND_IMAGE:$IMAGE_TAG $FRONTEND_IMAGE:$IMAGE_TAG || true
             '''
             cleanWs()
-        }
-    }
-}
-
-// Gives kubectl the right cluster login for the chosen approach
-def withKube(Closure body) {
-    if (params.CLUSTER == 'k3s') {
-        withCredentials([file(credentialsId: 'k3s-kubeconfig', variable: 'KUBECONFIG')]) {
-            body()
-        }
-    } else {
-        withEnv(["KUBECONFIG=${env.WORKSPACE}/.kube/config"]) {
-            sh 'mkdir -p $(dirname $KUBECONFIG) && aws eks update-kubeconfig --name $EKS_CLUSTER --region $AWS_REGION --kubeconfig $KUBECONFIG'
-            body()
         }
     }
 }
