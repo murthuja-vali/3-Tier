@@ -1,0 +1,6 @@
+apiVersion: v2
+name: student-app
+description: 3-tier student registry (React, Spring Boot, MySQL)
+type: application
+version: 0.1.0        # chart version: bump when templates change
+appVersion: "1.0.0"   # informational

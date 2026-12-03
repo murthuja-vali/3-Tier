@@ -1,0 +1,12 @@
+backend:
+  image:
+    repository: 20071988/student-backend
+    tag: "latest"          # always overridden by the pipeline with --set
+  replicas: 2
+frontend:
+  image:
+    repository: 20071988/student-frontend
+    tag: "latest"
+  replicas: 2
+  service:
+    type: LoadBalancer

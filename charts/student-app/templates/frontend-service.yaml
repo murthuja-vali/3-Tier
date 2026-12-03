@@ -11,7 +11,7 @@ metadata:
     alb.ingress.kubernetes.io/healthcheck-path: /healthz
     alb.ingress.kubernetes.io/success-codes: "200"
 spec:
-  type: NodePort
+  type: {{ .Values.frontend.service.type }}
   selector:
     app: frontend
     tier: presentation
@@ -19,4 +19,3 @@ spec:
     - name: http
       port: 80
       targetPort: 8080
-      nodePort: 30080
